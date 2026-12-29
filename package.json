@@ -1,0 +1,72 @@
+{
+  "name": "homelab-dashboard",
+  "version": "0.8.7",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:stale-files": "node scripts/check-stale-files.mjs",
+    "postinstall": "prisma generate",
+    "dev": "sh -c 'npm run db:push && PORT=\"${API_PORT:-4173}\" tsx watch src/server/index.ts'",
+    "db:push": "sh -c 'mkdir -p data; export DATABASE_URL=\"${DATABASE_URL:-file:../data/homelab.db}\" RUST_LOG=info; prisma db push --skip-generate && prisma generate'",
+    "dev:client": "vite --host 0.0.0.0",
+    "dev:all": "concurrently \"npm:dev\" \"npm:dev:client\"",
+    "dev:preview": "sh -c 'export DATABASE_URL=\"file:../data/preview.db\"; npm run dev:all'",
+    "clean": "rm -rf dist",
+    "build": "npm run clean && prisma generate && tsc -p tsconfig.server.json && vite build && node scripts/compress-assets.mjs",
+    "start": "node dist/server/index.js",
+    "db:studio": "prisma studio",
+    "seed:demo": "tsx src/server/seed.ts",
+    "test": "sh -c 'test_dir=\"$(mktemp -d \"${TMPDIR:-/tmp}/homelab-dashboard-test.XXXXXX\")\" || exit 1; cleanup() { rm -rf \"$test_dir\"; }; trap cleanup EXIT HUP INT TERM; export NODE_ENV=test DATABASE_URL=\"file:$test_dir/test.db\" ADMIN_PASSWORD=test-pass COOKIE_SECRET=test-cookie-secret-with-more-than-32-chars RUST_LOG=info; prisma generate && prisma db push --skip-generate && vitest run'",
+    "test:e2e": "npm run build && playwright test",
+    "audit:production": "npm audit --omit=dev --audit-level=low",
+    "audit:all": "npm audit --audit-level=low",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.json --noEmit && npm run typecheck:tests",
+    "validate": "npm run licenses:check && npm run check:stale-files && npm run typecheck && npm test && npm run build && playwright test && npm run audit:production && npm run audit:all",
+    "licenses:generate": "node scripts/third-party-notices.mjs",
+    "licenses:check": "node scripts/third-party-notices.mjs --check"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.2",
+    "@fastify/cors": "11.3.0",
+    "@fastify/static": "10.1.12",
+    "@prisma/client": "^6.19.0",
+    "fastify": "5.12.10",
+    "fflate": "0.8.3",
+    "lucide-react": "^0.555.0",
+    "parse5": "8.1.1",
+    "prisma": "^6.19.0",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "ws": "8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.6",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "8.18.1",
+    "@vitejs/plugin-react": "^5.1.1",
+    "concurrently": "9.2.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "4.1.12"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "@prisma/config@6.19.3": {
+      "effect": "3.22.6"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/build401/homelab-dashboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/build401/homelab-dashboard/issues"
+  }
+}
