@@ -1,3 +1,4 @@
+import { device } from "../lib/api";
 import { useEffect, useRef, useState } from "react";
 import type { DashboardResource } from "../../shared/types";
 import { IconFrame } from "./SiteIcon";
@@ -62,12 +63,16 @@ export function ServiceIcon({ resource, size = 40 }: {
   resource: Pick<DashboardResource, "name" | "icon" | "url" | "color"> & { id?: string };
   size?: number;
 }) {
-  const source = resource.id ? `/api/resources/${encodeURIComponent(resource.id)}/icon` : undefined;
+  const path = resource.id ? `/api/resources/${encodeURIComponent(resource.id)}/icon` : undefined;
+  const source = path && (device?.image(path) ?? path);
   const frame = useRef<HTMLSpanElement>(null);
   const [loaded, setLoaded] = useState<string>();
   useEffect(() => {
     if (!source || !frame.current || failedSources.has(source)) return;
-    const start = () => queueIcon(source, () => setLoaded(source));
+    const start = () => queueIcon(source, () => {
+      setLoaded(source);
+      if (path) void device?.rememberIcon(path).catch(() => {});
+    });
     if (!("IntersectionObserver" in window)) return start();
     let cancel: (() => void) | undefined;
     const observer = new IntersectionObserver(entries => {

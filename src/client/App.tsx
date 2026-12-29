@@ -1,3 +1,5 @@
+import { savedDevice } from "./offline/marker";
+import { device, setDeviceAdapter } from "./lib/api";
 import { preferences, useStorageUnavailable } from "./lib/preferences";
 import { clearHomeModuleCache } from "./lib/homeModuleCache";
 import type { SettingsSection } from "./features/settings/SettingsHub";
@@ -27,6 +29,8 @@ import { AppSidebar } from "./components/AppSidebar";
 import { BuildBadge } from "./components/BuildBadge";
 import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { InlineSpinner } from "./components/Primitives";
+const SyncStatus = lazy(() => import("./offline/Controls"));
+const Unlock = lazy(() => import("./offline/Controls").then(m => ({ default: m.Unlock })));
 const loadOperations = () => import("./features/dashboard/DashboardConsole").then(module => ({ default: module.DashboardConsole }));
 const DashboardConsole = lazy(loadOperations);
 const ServicesView = lazy(() => import("./features/services/ServicesView").then(module => ({ default: module.ServicesView })));
@@ -305,6 +309,21 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   const timesheetDrafts = useTimesheetDraftState();
   const deviceFavorites = useDeviceFavorites();
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const active = editing || authenticated;
+  function openEditor() {
+    if (!device) return;
+    setLocked(false);
+    setEditing(true);
+    setBootstrapError(null);
+    dashboardOpenRef.current = true;
+    void afterServiceWrite();
+  }
+  useEffect(() => {
+    window.addEventListener("editor:activated", openEditor);
+    return () => window.removeEventListener("editor:activated", openEditor);
+  }, []);
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [setupLoading, setSetupLoading] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -313,7 +332,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   const viewRef = useRef(view); viewRef.current = view;
   const modeRef = useRef(mode); modeRef.current = mode;
   const sessionGenerationRef = useRef(0);
-  const authenticatedRef = useRef(false);
+  const dashboardOpenRef = useRef(false);
   const dataRequestRef = useRef<{ key: string; controller: AbortController; promise: Promise<void> } | null>(null);
   const settingsRequestRef = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
   const revisionAbortRef = useRef<AbortController | null>(null);
@@ -326,7 +345,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   const [workspace] = useHomepageWorkspace();
   const scrollKey = view === "dashboard" ? (mode === "launchpad" ? workspace : mode)
     : view === "settings" ? `settings-${settingsSection}` : view === "notes" ? `notes-${workspace}` : view;
-  const scroll = useViewScroll(authenticated ? scrollKey : null);
+  const scroll = useViewScroll(active ? scrollKey : null);
   const [hostRequested, setHostRequested] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -345,7 +364,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   const startupInput = useRef<HTMLInputElement>(null);
   const searchDraft = useRef<SearchDraft | null>(null);
   // Keep the working public field until Home, recovery, login or setup mounts.
-  const keepEarlySearch = authenticated === null && !bootstrapError && mode === "launchpad" &&
+  const keepEarlySearch = !locked && active === null && !bootstrapError && mode === "launchpad" &&
     Boolean(document.getElementById("early-home"));
   useLayoutEffect(() => {
     if (!keepEarlySearch) document.getElementById("early-home")?.remove();
@@ -427,7 +446,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
 
   function dataKey() { return viewRef.current === "dashboard" && modeRef.current === "operations" ? "full" : "summary"; }
   async function loadData({ background = false, force = false }: { background?: boolean; force?: boolean } = {}): Promise<void> {
-    if (!authenticatedRef.current) return;
+    if (!dashboardOpenRef.current) return;
     const key = dataKey();
     if (!force && dataRequestRef.current?.key === key) return dataRequestRef.current.promise;
     dataRequestRef.current?.controller.abort();
@@ -460,7 +479,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     return promise;
   }
   async function loadSystemSettings({ preserveDraft = false }: { preserveDraft?: boolean } = {}): Promise<void> {
-    if (!authenticatedRef.current) return;
+    if (!dashboardOpenRef.current) return;
     if (settingsRequestRef.current) return settingsRequestRef.current.promise;
     const controller = new AbortController();
     const generation = sessionGenerationRef.current;
@@ -486,10 +505,13 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   }
 
   function clearPrivateData() {
+    setDeviceAdapter();
+    setEditing(false);
+    setLocked(false);
     searchDraft.current = null;
     setActionError(null); setRevisionError(false); setInspectId(null); setHostRequested(false);
     setOpenAddServiceForm(false); setEditServiceId(null); setAddServiceTemplateId(null);
-    authenticatedRef.current = false;
+    dashboardOpenRef.current = false;
     sessionGenerationRef.current += 1;
     dataRequestRef.current?.controller.abort(); dataRequestRef.current = null;
     settingsRequestRef.current?.controller.abort(); settingsRequestRef.current = null;
@@ -523,11 +545,12 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     if (input && me.authenticated && !status.firstRun && !status.needsAccount && modeRef.current === "launchpad") {
       searchDraft.current = captureSearch(input);
     }
-    authenticatedRef.current = me.authenticated;
+    dashboardOpenRef.current = me.authenticated;
     setAuthenticated(me.authenticated);
     if (me.username) setUsername(me.username);
     if (me.authSource) setAuthSource(me.authSource);
     setSetupStatus(status);
+    if (me.authenticated && !status.firstRun && !status.needsAccount && savedDevice()) setLocked(true);
     if (!me.authenticated) {
       settingsRevisionRef.current = undefined;
       if (favoritesId) deviceFavorites.clear();
@@ -574,12 +597,13 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     try { await checkAuth(); setBootstrapError(null); }
     catch {
       setAuthenticated(null);
+      if (savedDevice()) setLocked(true);
       setBootstrapError("Connect to your home network or VPN to load your dashboard.");
     } finally { starting.current = false; }
   }
   useLayoutEffect(() => { void startDashboard(); }, []);
   useEffect(() => {
-    if (!bootstrapError) return;
+    if (!bootstrapError || locked) return;
     const reconnect = () => { if (!document.hidden && navigator.onLine) void startDashboard(); };
     const initialOffline = !navigator.onLine;
     // A LAN server can recover without an 'online' event. Keep the unlocked
@@ -595,10 +619,11 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
       window.removeEventListener("online", reconnect);
       window.removeEventListener("focus", reconnect);
     };
-  }, [bootstrapError]);
+  }, [bootstrapError, locked]);
 
   useEffect(() => {
     function onSessionExpired() {
+      if (device) setSetupStatus(previous => previous ?? { needsAccount: false, firstRun: false });
       clearPrivateData();
       setAuthenticated(false);
       setSessionMessage("Your session expired or was invalidated. Sign in again to continue.");
@@ -613,16 +638,16 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   useEffect(() => { preferences.setItem(DASHBOARD_MODE_KEY, mode); }, [mode]);
   const dashboardKind = dataKey();
   useEffect(() => {
-    if (!authenticated) return;
+    if (!editing && (!authenticated || locked)) return;
     dataRequestRef.current?.controller.abort(); dataRequestRef.current = null;
     if (dashboardKind === "full") void loadOperations().catch(() => {});
     void loadData();
     if (settingsRevisionRef.current === undefined) void loadSystemSettings();
     return () => { dataRequestRef.current?.controller.abort(); dataRequestRef.current = null; };
-  }, [authenticated, dashboardKind]);
+  }, [authenticated, editing, locked, dashboardKind]);
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!editing && (!authenticated || locked)) return;
     let active = true;
     const generation = sessionGenerationRef.current;
     async function checkRevision() {
@@ -669,7 +694,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
       stopHealth(); stopRevision();
       window.removeEventListener("homepage:changed", onChanged);
     };
-  }, [authenticated]);
+  }, [authenticated, editing, locked]);
 
   const offlineCount = useMemo(
     () => data.resources.filter((resource) => resource.purpose !== "bookmark" && statusFor(resource) === "offline").length,
@@ -714,7 +739,10 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
       setAuthenticated(false);
       setSessionMessage("You have been signed out on all browsers.");
     } catch (logoutError) {
-      setActionError(logoutError instanceof Error ? logoutError.message : "Logout failed");
+      if (device && window.confirm("Cannot reach the server to sign out. Lock the saved dashboard on this device?")) {
+        setDeviceAdapter();
+        location.reload();
+      } else setActionError(logoutError instanceof Error ? logoutError.message : "Logout failed");
     }
   }
 
@@ -723,7 +751,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     const { previousRevision, revision } = await apiSend<{ previousRevision?: number; revision?: number }>(
       path, method, body, { Prefer: "return=minimal" }
     );
-    if (generation !== sessionGenerationRef.current || !authenticatedRef.current) return;
+    if (generation !== sessionGenerationRef.current || !dashboardOpenRef.current) return;
     if (previousRevision !== undefined && revision !== undefined && Number.isSafeInteger(revision) && revision > previousRevision &&
         previousRevision === getHomepageRevision() && previousRevision === settingsRevisionRef.current) {
       advanceHomepageRevision(previousRevision, revision);
@@ -822,7 +850,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
   }
   function afterWrite() { return loadData({ force: true }); }
   async function afterServiceWrite() {
-    if (!authenticatedRef.current) return;
+    if (!dashboardOpenRef.current) return;
     // A concurrent device may also have written to the shared revision. Only
     // fresh snapshots can advance both editors without masking that change.
     settingsRequestRef.current?.controller.abort();
@@ -865,8 +893,11 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     },
   ];
 
+  if (locked) return <LazyView>
+    <Unlock online={Boolean(authenticated)} onOpen={openEditor} skip={() => setLocked(false)} />
+  </LazyView>;
   if (keepEarlySearch) return null;
-  if (authenticated === null || setupStatus === null) {
+  if (!editing && (authenticated === null || setupStatus === null)) {
     return <main className={`browser-home loading-screen startup-home sidebar-${sidebarMode}`}>
       <h1>Homelab Dashboard</h1>
       {mode === "launchpad" && <GoogleSearch startup={startupInput} />}
@@ -874,7 +905,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     </main>;
   }
 
-  if (setupStatus.needsAccount) {
+  if (setupStatus?.needsAccount) {
     return (
       <SetupScreen
         loading={setupLoading}
@@ -885,14 +916,14 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     );
   }
 
-  if (!authenticated) {
+  if (!active) {
     return <LoginView message={sessionMessage} onLogin={() => {
       setSessionMessage(null);
       return startDashboard();
     }} />;
   }
 
-  if (setupStatus.firstRun) {
+  if (setupStatus?.firstRun) {
     return (
       <SetupScreen
         loading={setupLoading}
@@ -926,6 +957,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
           {!settingsUpdatedAt && !settingsError ? <span className="loading-strip" role="status">Loading settings…</span>
             : refreshing ? <span className="loading-strip" role="status"><InlineSpinner size={12} /> Refreshing</span>
             : <span>Homelab Dashboard</span>}
+          {editing && <LazyView><SyncStatus /></LazyView>}
           <BuildBadge showBuild />
         </div>
         <div className="workspace-scroll" ref={scroll}>

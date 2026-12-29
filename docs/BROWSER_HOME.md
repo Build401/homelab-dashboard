@@ -60,7 +60,7 @@ saved `.html` or `.htm` file under **Import browser HTML**. Import each browser
 file separately and review its preview before applying. These files contain
 bookmarks and folders only; browser passwords, history, cookies, and settings
 do not enter the app.
-HTML is parsed on the server without executing scripts or loading addresses. Unsafe URLs invalidate
+The shared HTML parser runs on the server or, for offline editing, in your browser. It executes no scripts and loads no addresses. Unsafe URLs invalidate
 the preview. Preview tokens expire after ten minutes. Undo is available for ten minutes and only if
 no configuration changes happened after import; it removes imported links and leaves empty folders.
 Export one workspace as browser-compatible HTML or a JSON inventory. JSON inventory import is not
@@ -213,7 +213,7 @@ While the layout is loading or unavailable, choose **Open services** to use the 
 widget visibility takes effect once the layout loads. Operations loads history and favorite bookmarks
 when opened. Slow service icons show initials and load two at a time.
 
-After a successful sign-in on a supported HTTPS browser, a service worker saves the public startup
+After a successful sign-in in a secure browser context, a service worker saves the public startup
 page and its entry JavaScript and CSS. Use the plain root URL for new tabs. You can install the app
 from the browser menu where available. The public search interface can reopen without a connection
 to the dashboard. If you started offline, Home retries when the browser reports a connection and
@@ -232,6 +232,58 @@ Versioned built-in wallpapers and hashed JS/CSS use a one-year immutable browser
 Over HTTPS, open **Settings → Appearance & widgets** and enable **Keep favorite bookmarks on this device**. The browser saves an encrypted copy of up to 24 favorite bookmarks per workspace and can open them while the full homepage loads. The dashboard verifies your session and checks the saved homepage revision before using the copy. Favorite links require connectivity to their own destinations, and the dashboard still needs access over the LAN or VPN. This setting alone leaves the rest of the dashboard in memory.
 
 The setting applies to this browser profile. Turning it off, signing out, or detecting an expired session removes the copy. Enable it only on a device you trust.
+
+### Edit offline on private HTTP
+
+The production website supports an **optional editable copy** on a trusted computer. Keep the
+existing Ubuntu installation and the exact same HTTP address and port at home and over VPN.
+Nothing else runs on the computer after the dashboard closes. A new browser or device must first
+connect and save its own copy.
+
+1. In desktop Firefox, open `about:config` and search for `dom.securecontext.allowlist`. Create a
+   **String** if missing. Add only the dashboard IP or host, without a scheme, port or path.
+   Preserve existing entries by separating them with commas. Restart Firefox. This advanced
+   [Firefox preference](https://bugzilla.mozilla.org/show_bug.cgi?id=1818097#c6) affects **all ports**
+   on that host. A normal HTTPS-only mode exception does not enable service workers.
+2. On your trusted LAN or VPN, open the dashboard at its root address and sign in. Go to
+   **Settings → Appearance & widgets → Dashboard on this device**. Enter a separate offline
+   password of at least 12 characters twice and choose **Save dashboard on this device**.
+   Wait for **Offline ready**. Leave browser storage and service workers enabled. If files
+   are still loading, reload once while connected and retry.
+3. Bookmark the root address without query parameters. Open it in the same Firefox profile.
+   Unlock the local copy with its offline password. If you choose **Use server only** while
+   connected, pending edits remain on the device until you unlock it again. Use one editing tab
+   at a time. The device copy uses a browser lock to prevent concurrent writers.
+4. Use the usual editors for Home and Work, saved notes, timesheets, prompts, layouts, uploaded
+   PNGs, bookmarks, folders, service groups, checks, host monitors, widgets and dashboard settings.
+   Use the usual Save controls. Typing an unsaved draft does not queue an edit. The focus timer
+   and browser preferences stay local. Monitoring history, weather and provider summaries show
+   the last available results. Unavailable icons fall back to initials.
+5. Keep the tab visible as the VPN returns. The dashboard contacts the actual server on resume,
+   on network events and periodically while visible, with retries spaced up to a minute apart.
+   You can also use **Sync now**. A closed browser resumes on the next unlock. A rejected session
+   requires sign-in again. Sensitive writes, including bookmark creation, require the usual
+   administrator confirmation. Live checks, external searches, account changes, security event
+   destinations and server backup/restore require connectivity.
+6. Check the indicator for pending changes. If two devices edit different notes or weekdays, the
+   dashboard merges them. For conflicting edits, expand the field to compare both versions.
+   **Keep my edits** submits the merged local version. **Use server version** discards that
+   pending operation after confirmation. A rejected operation pauses the queue for review.
+   Check for **Synced** before deleting the device copy.
+
+**Trust and recovery.** HTTP does not authenticate or encrypt the website. An attacker on the
+connection can read or change data and scripts, including code that unlocks the copy. Avoid
+using the exception on untrusted networks where the same IP could belong to a different host.
+The browser encrypts saved data under the offline password. That password is never sent to
+the server. Sign-out locks this copy and server sessions expire normally. Offline access can
+outlast a session, so remove the copy before giving someone the device. A lost offline password
+cannot be recovered. Site-data deletion, storage eviction or device loss can destroy unsynced
+work. Use a regular profile with sufficient space. The browser may refuse persistent storage.
+A single encrypted section is limited to 16 MiB before encryption.
+
+To turn it off, sync first, then choose **Remove dashboard from this device** under Settings.
+Remove the host from the Firefox preference and restart the browser. The regular online HTTP
+dashboard remains available. See [recovery](BACKUP_AND_RESTORE.md#offline-editing-and-upgrades).
 
 ### Save the dashboard on a trusted device
 
@@ -265,7 +317,7 @@ is blocked, corrupt or full, use the normal online dashboard. A temporary read f
 the encrypted copy in place. The browser can fetch missing sections again while online.
 A device copy is never a backup.
 
-### During an outage
+### During an outage with the HTTPS read-only copy
 
 If the dashboard cannot reach the server on startup, enter your offline passphrase and select
 **Unlock offline copy**. Search Home or Work bookmarks and service links, and check the time

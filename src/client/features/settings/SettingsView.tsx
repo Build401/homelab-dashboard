@@ -5,6 +5,7 @@ import { PageHeader } from "../../components/Primitives";
 import { FormErrorBanner, runFormAction } from "../../lib/forms";
 import {
   apiGet,
+  device,
   apiSend,
   type ApiWidgetDto,
   type ApiWidgetSuggestionDto,
@@ -243,6 +244,10 @@ export function SettingsView({
     setRuntimeLoading(true);
     try {
       setRuntime(await apiGet<RuntimeStatusDto>("/api/admin/runtime"));
+    } catch (error) {
+      // A successful offline edit does not require a live runtime diagnostic.
+      if (!device) throw error;
+      setLoadErrors(current => ({ ...current, Runtime: "Reconnect to check live runtime status." }));
     } finally {
       setRuntimeLoading(false);
     }

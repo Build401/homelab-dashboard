@@ -245,3 +245,16 @@ model HomepageAsset {
   mimeType String
   body     Bytes
 }
+
+// Last committed write per paired browser. No request bodies or credentials.
+model SyncReceipt {
+  device String @id
+  operation String
+}
+
+model SyncChange {
+  cursor Int @id @default(autoincrement())
+  kind String
+  item String
+  deleted Boolean
+}

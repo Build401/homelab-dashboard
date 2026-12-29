@@ -230,7 +230,34 @@ async function parseResponse<T>(response: Response, path: string, signal?: Abort
   return data as T;
 }
 
-export async function apiGet<T>(path: string, options?: { signal?: AbortSignal; prefer?: string }): Promise<T> {
+type ReadOptions = { signal?: AbortSignal; prefer?: string };
+type Method = "POST" | "PUT" | "PATCH" | "DELETE";
+export interface DeviceAdapter {
+  read(path: string, options?: ReadOptions): Promise<unknown>;
+  send(path: string, method: Method, body?: unknown, headers?: Record<string, string>): Promise<unknown>;
+  rememberIcon(path: string): Promise<void>;
+  image(path: string): string | undefined;
+  close(): void;
+}
+export let device: DeviceAdapter | undefined;
+export function setDeviceAdapter(adapter?: DeviceAdapter) {
+  device?.close();
+  device = adapter;
+}
+export function apiGet<T>(path: string, options?: ReadOptions): Promise<T> {
+  return device ? (device.read(path, options) as Promise<T>) : networkGet<T>(path, options);
+}
+export function apiSend<T>(
+  path: string,
+  method: Method,
+  body?: unknown,
+  headers?: Record<string, string>,
+): Promise<T> {
+  return device
+    ? (device.send(path, method, body, headers) as Promise<T>)
+    : networkSend<T>(path, method, body, headers);
+}
+export async function networkGet<T>(path: string, options?: { signal?: AbortSignal; prefer?: string }): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(options?.signal?.reason);
   if (options?.signal?.aborted) abort();
@@ -248,7 +275,7 @@ export async function apiGet<T>(path: string, options?: { signal?: AbortSignal; 
   }
 }
 
-export async function apiSend<T>(
+export async function networkSend<T>(
   path: string,
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   body?: unknown,
@@ -257,6 +284,7 @@ export async function apiSend<T>(
   const send = async (): Promise<T> => {
     const response = await fetch(path, {
       method,
+      ...(headers?.["X-Sync-Operation"] ? { signal: AbortSignal.timeout(25000), redirect: "error" as const } : {}),
       credentials: "include",
       headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined

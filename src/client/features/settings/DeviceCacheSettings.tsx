@@ -1,6 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, useEffect, useState, type FormEvent } from "react";
+import { savedDevice } from "../../offline/marker";
+import { LazyView } from "../../components/LazyView";
 import { cacheId, cacheSupported } from "../../lib/deviceCache";
 import type { DeviceCacheController } from "../homepage/useDeviceCache";
+
+const Enrollment = lazy(() => import("../../offline/Controls").then(m => ({ default: m.Enrollment })));
 
 function OfflineReadiness({ includeNotes, expiresAt }: { includeNotes: boolean; expiresAt: number }) {
   const [status, setStatus] = useState<"checking" | "ready" | "unavailable">("checking");
@@ -71,6 +75,9 @@ export function DeviceCacheSettings({ cache, refresh }: { cache: DeviceCacheCont
     finally { setBusy(false); }
   }
   const profile = cache.session?.profile;
+  if (location.protocol === "http:" || savedDevice()) return <LazyView>
+    <Enrollment activate={() => window.dispatchEvent(new Event("editor:activated"))} />
+  </LazyView>;
   return <section className="hp-card device-options">
     <h3>Dashboard on this device</h3>
     <p>On a trusted browser, keep an encrypted copy of Home and Work, including bookmarks and trash, layouts, saved notes, prompts, timesheets, service links, weather, selected backgrounds and display settings. Sign-in is still required for the full dashboard.</p>

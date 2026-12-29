@@ -85,3 +85,13 @@ the full local gate before handoff. Container/workflow changes additionally requ
 ZAP, hardened-container, SBOM/provenance, and signature controls described in `DEPLOYMENT.md`.
 Suppressions must be finding-specific, narrowly scoped, justified, and reviewed; broad green-by-
 suppression changes are forbidden.
+
+### Editable direct HTTP copy
+
+A browser host exception enables secure-context APIs without securing the transport. The editable
+copy derives its encryption key locally with a fresh salt and a dedicated offline password. No
+server session key is issued on HTTP. Its lifetime is independent of online sessions. Rejection locks
+the copy and preserves pending work. The adapter queues only specific configuration operations.
+Keep account, security, tests, live actions, restore and reauthentication outside the queue. Each
+sync read is authenticated. All writes retain origin, session, sensitive-action, validation and
+outbound checks. Receipts only prevent duplicate application. They convey no authority.

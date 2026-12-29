@@ -1,3 +1,4 @@
+import { syncWrite, creationId, registerSync } from "./sync.js";
 import { claimRevision, initializeHomepage, registerHomepageRoutes } from "./homepage.js";
 import { registerHomepageBackupRoutes } from "./homepageBackup.js";
 import crypto from "node:crypto";
@@ -528,7 +529,8 @@ function checkInputWithDefaults(
 async function createManagedHealthCheck(
   database: DatabaseClient,
   resource: ResourceAddress & { id: string },
-  input?: PrimaryCheckInput | HealthCheckTarget
+  input?: PrimaryCheckInput | HealthCheckTarget,
+  operationId?: string
 ): Promise<void> {
   const target = input ?? implicitPrimaryTarget(resource);
   if (!target) return;
@@ -539,6 +541,7 @@ async function createManagedHealthCheck(
   });
   await database.healthCheck.create({
     data: {
+      id: operationId && operationId + "m",
       resourceId: resource.id,
       ...checkInputWithDefaults(target, intervalSeconds)
     }
@@ -1218,6 +1221,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   });
 
   await registerStatusRoutes({ app, prisma, env });
+  await registerSync(app, prisma);
   await registerHomepageRoutes(app, prisma, requireRecentReauthentication);
   registerHomepageBackupRoutes(app, prisma, requireRecentReauthentication);
 
@@ -1377,7 +1381,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       revision: state.revision,
     };
   });
-  app.patch("/api/settings", async request => {
+  app.patch("/api/settings", syncWrite(prisma, async (request, reply, prisma) => {
     const body = settingsSchema.parse(request.body);
     const { revision } = z.object({ revision: z.number().int().min(0).optional() }).parse(request.body);
     return prisma.$transaction(async tx => {
@@ -1387,7 +1391,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       if (body.dashboardHome !== undefined) await setDashboardHomeConfig(tx, body.dashboardHome);
       return readSettings(tx);
     });
-  });
+  }));
 
   app.get("/api/home/summary", async (): Promise<DashboardHomeSummaryDto> => {
     await syncConfiguredTrueNasSource(prisma, env.truenas);
@@ -1542,7 +1546,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     return toHostMonitorDto(monitor);
   });
 
-  app.post("/api/metrics/hosts", async (request, reply) => {
+  app.post("/api/metrics/hosts", syncWrite(prisma, async (request, reply, prisma) => {
     const body = hostMonitorSchema.parse(request.body);
     try {
       await validateConfiguredOutboundTarget(new URL(body.baseUrl).hostname);
@@ -1550,14 +1554,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       return reply.code(400).send({ error: error instanceof Error ? error.message : "Host target is not allowed" });
     }
     const monitor = await prisma.hostMonitor.create({
-      data: createHostMonitorData(body),
+      data: { ...createHostMonitorData(body), id: creationId(request) },
       include: hostMonitorInclude
     });
     reply.code(201);
     return toHostMonitorDto(monitor);
-  });
+  }));
 
-  app.patch("/api/metrics/hosts/:id", async (request, reply) => {
+  app.patch("/api/metrics/hosts/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     const body = hostMonitorPatchSchema.parse(request.body);
     const data = patchHostMonitorData(body);
@@ -1592,13 +1596,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       return updated;
     });
     return toHostMonitorDto(monitor);
-  });
+  }));
 
-  app.delete("/api/metrics/hosts/:id", async (request) => {
+  app.delete("/api/metrics/hosts/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     await prisma.hostMonitor.delete({ where: { id } });
     return { ok: true };
-  });
+  }));
 
   app.post("/api/metrics/hosts/:id/run", async (request) => {
     const id = routeId(request);
@@ -1715,7 +1719,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     return toApiWidgetDto(widget);
   });
 
-  app.post("/api/api-widgets", async (request, reply) => {
+  app.post("/api/api-widgets", syncWrite(prisma, async (request, reply, prisma) => {
     const body = apiWidgetSchema.parse(request.body);
     if (!isApiWidgetSecretAllowed(body.authEnvVar, env.apiWidgetSecretAllowlist)) {
       return reply.code(400).send({ error: "API widget secret environment variable is not allowlisted" });
@@ -1744,15 +1748,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       return reply.code(400).send({ error: error instanceof Error ? error.message : "Widget target is not allowed" });
     }
     const widget = await prisma.apiWidget.create({
-      data,
+      data: { ...data, id: creationId(request) },
       include: apiWidgetInclude
     });
     await bindApiWidgetSecret(prisma, widget);
     reply.code(201);
     return toApiWidgetDto(widget);
-  });
+  }));
 
-  app.patch("/api/api-widgets/:id", async (request, reply) => {
+  app.patch("/api/api-widgets/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     const body = apiWidgetPatchSchema.parse(request.body);
     const data = patchApiWidgetData(body);
@@ -1820,14 +1824,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     });
     await bindApiWidgetSecret(prisma, widget);
     return toApiWidgetDto(widget);
-  });
+  }));
 
-  app.delete("/api/api-widgets/:id", async (request) => {
+  app.delete("/api/api-widgets/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     await prisma.apiWidget.delete({ where: { id } });
     await removeApiWidgetSecretBinding(prisma, id);
     return { ok: true };
-  });
+  }));
 
   app.post("/api/api-widgets/:id/run", async (request) => {
     const id = routeId(request);
@@ -1854,27 +1858,27 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     prisma.dashboardGroup.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] })
   );
 
-  app.post("/api/groups", async (request, reply) => {
+  app.post("/api/groups", syncWrite(prisma, async (request, reply, prisma) => {
     const body = dashboardGroupSchema.parse(request.body);
-    const group = await prisma.dashboardGroup.create({ data: body });
+    const group = await prisma.dashboardGroup.create({ data: { ...body, id: creationId(request) } });
     reply.code(201);
     return group;
-  });
+  }));
 
-  app.patch("/api/groups/:id", async (request, reply) => {
+  app.patch("/api/groups/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     const body = dashboardGroupPatchSchema.parse(request.body);
     const update = prisma.dashboardGroup.update({ where: { id }, data: body });
     if (request.headers.prefer !== "return=minimal") return update;
     const [before, , after] = await prisma.$transaction([serviceRevision(prisma), update, serviceRevision(prisma)]);
     return serviceChange(reply, before, after);
-  });
+  }));
 
-  app.delete("/api/groups/:id", async (request) => {
+  app.delete("/api/groups/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     await prisma.dashboardGroup.delete({ where: { id } });
     return { ok: true };
-  });
+  }));
 
   app.get("/api/resources", async () =>
     prisma.resource.findMany({
@@ -1937,7 +1941,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     return reply.code(404).send({ error: "Icon is unavailable" });
   });
 
-  app.post("/api/resources", async (request, reply) => {
+  app.post("/api/resources", syncWrite(prisma, async (request, reply, prisma) => {
     const body = resourceSchema.parse(request.body);
     const { primaryCheck, ...resourceData } = body;
     const monitoringMode = resourceData.monitoringMode ?? "auto";
@@ -1963,16 +1967,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       }
     }
     const resource = await prisma.$transaction(async (tx) => {
-      const created = await tx.resource.create({ data: resourceData });
-      if (proposedTarget) await createManagedHealthCheck(tx, created, proposedTarget);
+      const created = await tx.resource.create({ data: { ...resourceData, id: creationId(request) } });
+      if (proposedTarget) await createManagedHealthCheck(tx, created, proposedTarget, creationId(request));
       return created;
     });
 
     reply.code(201);
     return resource;
-  });
+  }));
 
-  app.patch("/api/resources/:id", async (request, reply) => {
+  app.patch("/api/resources/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     const body = resourcePatchSchema.parse(request.body);
     const { primaryCheck, ...data } = body;
@@ -2049,7 +2053,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
             }
           });
         } else {
-          await createManagedHealthCheck(tx, resource, primaryCheck);
+          await createManagedHealthCheck(tx, resource, primaryCheck, creationId(request));
         }
       } else if (
         managedPrimary &&
@@ -2065,22 +2069,22 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
           }
         });
       } else if (!currentPrimary && implicitTarget) {
-        await createManagedHealthCheck(tx, resource, implicitTarget);
+        await createManagedHealthCheck(tx, resource, implicitTarget, creationId(request));
       }
       if (before && resource.purpose === "service") return { before, after: await serviceRevision(tx) };
     });
 
     if (change) return serviceChange(reply, change.before, change.after);
     return prisma.resource.findUniqueOrThrow({ where: { id }, include: { healthChecks: true, group: true } });
-  });
+  }));
 
-  app.delete("/api/resources/:id", async (request) => {
+  app.delete("/api/resources/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     await prisma.resource.delete({ where: { id } });
     return { ok: true };
-  });
+  }));
 
-  app.post("/api/resources/reorder", async (request, reply) => {
+  app.post("/api/resources/reorder", syncWrite(prisma, async (request, reply, prisma) => {
     const body = reorderSchema.parse(request.body);
 
     try {
@@ -2102,7 +2106,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     }
 
     return { ok: true };
-  });
+  }));
 
   app.get("/api/health-checks", async () =>
     prisma.healthCheck.findMany({
@@ -2136,7 +2140,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     });
   });
 
-  app.post("/api/health-checks", async (request, reply) => {
+  app.post("/api/health-checks", syncWrite(prisma, async (request, reply, prisma) => {
     const body = healthCheckSchema.parse(request.body);
     const resource = await prisma.resource.findUniqueOrThrow({ where: { id: body.resourceId } });
     if (resource.purpose === "bookmark") return reply.code(400).send({ error: "Bookmarks cannot have health checks" });
@@ -2158,15 +2162,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
         });
       }
       return tx.healthCheck.create({
-        data: { ...body, primary: makePrimary },
+        data: { ...body, primary: makePrimary, id: creationId(request) },
         include: { resource: true }
       });
     });
     reply.code(201);
     return check;
-  });
+  }));
 
-  app.patch("/api/health-checks/:id", async (request, reply) => {
+  app.patch("/api/health-checks/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     const body = healthCheckPatchSchema.parse(request.body);
     const previousCheck = await prisma.healthCheck.findUniqueOrThrow({
@@ -2219,13 +2223,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
         include: { resource: true }
       });
     });
-  });
+  }));
 
-  app.delete("/api/health-checks/:id", async (request) => {
+  app.delete("/api/health-checks/:id", syncWrite(prisma, async (request, reply, prisma) => {
     const id = routeId(request);
     await prisma.healthCheck.delete({ where: { id } });
     return { ok: true };
-  });
+  }));
 
   app.post("/api/health-checks/:id/run", async (request, reply) => {
     const id = routeId(request);

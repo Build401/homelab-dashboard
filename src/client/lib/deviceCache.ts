@@ -107,7 +107,7 @@ function aes(raw: Uint8Array<ArrayBuffer>) {
 function sessionKey(access: CacheAccess) {
   return aes(Uint8Array.from(atob(access.key), c => c.charCodeAt(0)));
 }
-async function passphraseKey(passphrase: string, salt: Uint8Array<ArrayBuffer>) {
+export async function passphraseKey(passphrase: string, salt: Uint8Array<ArrayBuffer>) {
   const base = await crypto.subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 600_000 },
     base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -115,13 +115,13 @@ async function passphraseKey(passphrase: string, salt: Uint8Array<ArrayBuffer>) 
 function label(profile: Pick<Profile, "id" | "expiresAt" | "includeNotes">, kind: string, revision = 0, time = 0) {
   return encoder.encode(JSON.stringify([cacheMarker, profile.id, profile.expiresAt, profile.includeNotes, kind, revision, time]));
 }
-async function seal(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, value: unknown): Promise<Sealed> {
+export async function seal(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, value: unknown): Promise<Sealed> {
   const content = encoder.encode(JSON.stringify(value));
   if (content.byteLength > maxBytes) throw new Error("Snapshot too large.");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   return { iv, bytes: await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData }, key, content) };
 }
-async function open<T>(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, sealed: Sealed): Promise<T> {
+export async function open<T>(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, sealed: Sealed): Promise<T> {
   if (sealed.bytes.byteLength > maxBytes + 16 || sealed.iv.byteLength !== 12) throw new Error("Invalid snapshot.");
   const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv, additionalData }, key, sealed.bytes);
   return JSON.parse(new TextDecoder().decode(bytes));

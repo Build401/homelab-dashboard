@@ -3572,4 +3572,117 @@ describe("api routes", () => {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
   });
+
+  describe("offline synchronization", () => {
+    it("authenticates private reads and uses atomic, revision-checked receipts across disconnects", async () => {
+      const device = crypto.randomUUID();
+      const cookie = await loginCookie();
+      const url = "/api/sync/status?id=" + device;
+      for (const path of [url, "/api/sync/changes?since=0"]) {
+        expect((await app.inject({ method: "GET", url: path })).statusCode).toBe(401);
+        const response = await app.inject({ method: "GET", url: path, headers: { cookie } });
+        expect(response.headers["cache-control"]).toBe("no-store");
+      }
+      const read = async () => (await app.inject({ method: "GET", url, headers: { cookie } })).json();
+      const initial = await read();
+      const op = crypto.randomUUID();
+      const headers = {
+        cookie,
+        "x-sync-device": device,
+        "x-sync-previous": "first",
+        "x-sync-operation": op,
+        "x-sync-server": initial.server,
+        "x-sync-revision": String(initial.revision),
+        prefer: "return=minimal",
+      };
+      const write = (more: Record<string, string> = {}) =>
+        app.inject({
+          method: "POST",
+          url: "/api/groups",
+          headers: { ...headers, ...more },
+          payload: { name: "Offline fixture" },
+        });
+      expect((await write({ origin: "https://unrelated.test" })).statusCode).toBe(403);
+      expect((await write({ "x-sync-operation": "bad" })).statusCode).toBe(400);
+      expect((await write({ "x-sync-server": crypto.randomUUID() })).statusCode).toBe(409);
+      expect((await write({ "x-sync-revision": String(initial.revision + 1) })).statusCode).toBe(409);
+      expect((await read()).receipt).toBeNull();
+      const created = await write();
+      expect(created.statusCode).toBe(201);
+      const id = created.json().id;
+      try {
+        expect(id).toBe("c" + op.replaceAll("-", ""));
+        expect((await write()).statusCode).toBe(409);
+        const next = await read();
+        expect(next.receipt.operation).toBe(op);
+        expect(next.revision).toBeGreaterThan(initial.revision);
+        const change = await app.inject({
+          method: "PATCH",
+          url: "/api/groups/" + id,
+          headers: {
+            ...headers,
+            "x-sync-previous": op,
+            "x-sync-operation": crypto.randomUUID(),
+            "x-sync-revision": String(next.revision),
+          },
+          payload: { name: "After reconnect" },
+        });
+        expect(change.statusCode).toBe(200);
+        expect((await prisma.dashboardGroup.findUnique({ where: { id } }))?.name).toBe("After reconnect");
+        const delta = (
+          await app.inject({
+            method: "GET",
+            url: "/api/sync/changes?since=" + initial.cursor,
+            headers: { cookie },
+          })
+        ).json();
+        expect(delta.kinds).toContain("DashboardGroup");
+        expect(delta.data).toBeUndefined();
+        expect(delta.bookmarks).toEqual([]);
+      } finally {
+        await prisma.dashboardGroup.delete({ where: { id } });
+      }
+    });
+    it("requires recent verification for sensitive writes and tracks bookmark deletion", async () => {
+      const cookie = await loginCookie();
+      const device = crypto.randomUUID();
+      const read = async () =>
+        (await app.inject({ method: "GET", url: "/api/sync/status?id=" + device, headers: { cookie } })).json();
+      const initial = await read();
+      const op = crypto.randomUUID();
+      const headers = {
+        "x-sync-device": device,
+        "x-sync-previous": "first",
+        "x-sync-operation": op,
+        "x-sync-server": initial.server,
+        "x-sync-revision": String(initial.revision),
+        prefer: "return=minimal",
+      };
+      const create = (auth: string) =>
+        app.inject({
+          method: "POST",
+          url: "/api/homepage/bookmarks",
+          headers: { ...headers, cookie: auth },
+          payload: {
+            revision: initial.revision,
+            bookmark: { workspaceId: "work", name: "Saved link", url: "https://example.test/" },
+          },
+        });
+      expect((await create(cookie.split(";")[0])).json().code).toBe("REAUTH_REQUIRED");
+      expect((await read()).receipt).toBeNull();
+      const result = await create(cookie);
+      expect(result.statusCode).toBe(200);
+      const id = result.json().changedBookmarks[0].id;
+      const changes = async (since: number) =>
+        (
+          await app.inject({ method: "GET", url: "/api/sync/changes?since=" + since, headers: { cookie } })
+        ).json();
+      const saved = await changes(initial.cursor);
+      await prisma.resource.delete({ where: { id } });
+      expect(saved.bookmarks).toHaveLength(1);
+      const removed = await changes(saved.cursor);
+      expect(removed.ids).toEqual([id]);
+      expect(removed.bookmarks).toEqual([]);
+    });
+  });
 });

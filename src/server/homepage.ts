@@ -1,9 +1,10 @@
+import { syncWrite, creationId } from "./sync.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { HomepageAsset, HomepageState, Prisma, PrismaClient, Resource } from "@prisma/client";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { parse, type DefaultTreeAdapterMap } from "parse5";
+import { parseBookmarkHtml, exportLinks } from "../shared/bookmarkFile.js";
 import {
   bookmarkInputSchema,
   defaultHomepage,
@@ -207,6 +208,14 @@ export async function initializeHomepage(prisma: PrismaClient) {
     HomepageAsset: "mimeType,body",
     HomepageState: "data",
   };
+  // Use a separate cursor: legacy writes can advance revision several times
+  // and older installations already have the original revision triggers.
+  const recordChange = (kind: string, item: string, event: string) =>
+    `INSERT INTO "SyncChange" (kind,item,deleted) VALUES (${kind},${item},${event === "DELETE" ? 1 : 0});`;
+  await prisma.$executeRawUnsafe(
+    `CREATE TRIGGER IF NOT EXISTS sync_prune AFTER INSERT ON "SyncChange" WHEN NEW.cursor % 256 = 0
+      BEGIN DELETE FROM "SyncChange" WHERE cursor <= NEW.cursor - 4096; END`,
+  );
   for (const [table, fields] of Object.entries(columns))
     for (const event of ["INSERT", "UPDATE", "DELETE"]) {
       if (table === "HomepageState" && event !== "UPDATE") continue;
@@ -214,12 +223,23 @@ export async function initializeHomepage(prisma: PrismaClient) {
         .split(",")
         .map((f) => `"${f}"`)
         .join(",");
+      const row = event === "DELETE" ? "OLD" : "NEW";
+      const kind = table === "Resource" ? `CASE WHEN ${row}.purpose = 'bookmark' THEN 'bookmark' ELSE 'Resource' END` : `'${table}'`;
+      await prisma.$executeRawUnsafe(
+        `CREATE TRIGGER IF NOT EXISTS "sync_${table}_${event}" AFTER ${event === "UPDATE" ? `UPDATE OF ${updateFields}` : event}
+          ON "${table}" BEGIN ${recordChange(kind, row + ".id", event)} END`,
+      );
       await prisma.$executeRawUnsafe(
         `CREATE TRIGGER IF NOT EXISTS "homepage_${table}_${event}" AFTER ${event === "UPDATE" ? `UPDATE OF ${updateFields}` : event} ON "${table}" BEGIN UPDATE "HomepageState" SET revision = revision + 1 WHERE id = 'main'; END`,
       );
     }
   for (const event of ["INSERT", "UPDATE", "DELETE"]) {
     const row = event === "DELETE" ? "OLD" : "NEW";
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER IF NOT EXISTS "sync_settings_${event}" AFTER ${event} ON "SystemConfig"
+        WHEN ${row}.key IN ('dashboard_utilities_v1','dashboard_home_v1','auto_ping_interval_seconds')
+        BEGIN ${recordChange("'settings'", row + ".key", event)} END`,
+    );
     await prisma.$executeRawUnsafe(
       `CREATE TRIGGER IF NOT EXISTS "homepage_settings_${event}" AFTER ${event} ON "SystemConfig" WHEN ${row}.key IN ('dashboard_utilities_v1','dashboard_home_v1','auto_ping_interval_seconds') BEGIN UPDATE "HomepageState" SET revision = revision + 1 WHERE id = 'main'; END`,
     );
@@ -250,73 +270,7 @@ function bad(message: string): never {
   throw Object.assign(new Error(message), { statusCode: 400 });
 }
 
-export function parseBookmarkHtml(html: string) {
-  if (Buffer.byteLength(html) > 5 * 1024 * 1024)
-    bad("Bookmark file exceeds 5 MiB");
-  if (!/<DL[\s>]/i.test(html)) bad("Expected a browser bookmark HTML export");
-  const root = parse(html);
-  const entries: { name: string; url: string; folders: string[] }[] = [];
-  type Node = DefaultTreeAdapterMap["node"];
-  function text(node: Node): string {
-    const pending = [node];
-    const parts: string[] = [];
-    let visited = 0;
-    while (pending.length) {
-      if (++visited > 100_000) bad("Bookmark text is too complex");
-      const current = pending.pop()!;
-      if ("value" in current) parts.push(current.value);
-      else if ("childNodes" in current)
-        for (let index = current.childNodes.length - 1; index >= 0; index--)
-          pending.push(current.childNodes[index]);
-    }
-    return parts.join("");
-  }
-  let pending: string | null = null;
-  let count = 0;
-  function visit(node: Node, folders: string[], depth: number) {
-    if (++count > 100_000 || depth > 100) bad("Bookmark HTML is too complex");
-    const tag = "tagName" in node ? node.tagName : "";
-    if (["script", "style", "iframe", "template"].includes(tag)) return;
-    if (tag === "h3") {
-      pending = text(node).trim().slice(0, 120) || "Imported";
-      return;
-    }
-    if (tag === "a" && "attrs" in node) {
-      const href = node.attrs.find((a) => a.name === "href")?.value;
-      if (!href) return;
-      const parsed = bookmarkInputSchema.safeParse({
-        name: text(node).trim().slice(0, 160) || href.slice(0, 160),
-        url: href,
-        workspaceId: "home",
-      });
-      if (!parsed.success)
-        bad("The bookmark file contains an invalid or unsafe URL");
-      entries.push({ name: parsed.data.name, url: parsed.data.url, folders });
-      if (entries.length > 10_000)
-        bad("A bookmark import is limited to 10,000 links");
-      return;
-    }
-    let current = folders;
-    if (tag === "dl" && pending) {
-      current = [...folders, pending];
-      pending = null;
-      if (current.length > 20) bad("Collections cannot exceed 20 levels");
-    }
-    if ("childNodes" in node)
-      for (const child of node.childNodes) visit(child, current, depth + 1);
-  }
-  visit(root, [], 0);
-  if (!entries.length) bad("No bookmarks found");
-  return entries;
-}
-export const htmlEscape = (v: string) =>
-  v.replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
+export {parseBookmarkHtml, htmlEscape} from "../shared/bookmarkFile.js";
 
 export async function registerHomepageRoutes(
   app: FastifyInstance,
@@ -330,7 +284,7 @@ export async function registerHomepageRoutes(
     });
     return { revision: s.revision };
   });
-  app.post("/api/homepage/state", async (request) => {
+  app.post("/api/homepage/state", syncWrite(prisma, async (request, reply, prisma) => {
     const { revision, data } = z
       .object({ revision: revisionSchema, data: homepageDataSchema })
       .strict()
@@ -369,8 +323,8 @@ export async function registerHomepageRoutes(
       }
       return readHomepage(tx);
     });
-  });
-  app.post("/api/homepage/bookmarks", async (request, reply) => {
+  }));
+  app.post("/api/homepage/bookmarks", syncWrite(prisma, async (request, reply, prisma) => {
     if (!reauth(request, reply)) return reply;
     const { revision, bookmark, id } = z
       .object({
@@ -404,13 +358,13 @@ export async function registerHomepageRoutes(
       if (!id && await tx.resource.count({ where: { purpose: "bookmark" } }) >= 10_000)
         bad("Bookmark limit reached");
       const saved = id ? await tx.resource.update({ where: { id }, data: fields })
-        : await tx.resource.create({ data: fields });
+        : await tx.resource.create({ data: {...fields,id:creationId(request)} });
       if (request.headers.prefer !== "return=minimal") return readHomepage(tx);
       reply.header("Preference-Applied", "return=minimal");
       return { ...await bookmarkRevision(tx, revision), changedBookmarks: [bookmarkDto(saved)], removedBookmarkIds: [] };
     });
-  });
-  app.post("/api/homepage/bookmarks/bulk", async (request, reply) => {
+  }));
+  app.post("/api/homepage/bookmarks/bulk", syncWrite(prisma, async (request, reply, prisma) => {
     const body = z
       .object({
         revision: revisionSchema,
@@ -484,7 +438,43 @@ export async function registerHomepageRoutes(
       return { ...await bookmarkRevision(tx, body.revision), changedBookmarks: changed.map(bookmarkDto),
         removedBookmarkIds: body.action === "delete" ? body.ids : [] };
     });
-  });
+  }));
+  app.post(
+    "/api/homepage/bookmarks/batch",
+    { bodyLimit: 6 * 1024 * 1024 },
+    syncWrite(prisma, async (request, reply, prisma) => {
+      if (!reauth(request, reply)) return reply;
+      const { revision, links } = z
+        .object({
+          revision: revisionSchema,
+          links: z
+            .array(
+              z.object({ id: z.string().regex(/^c[a-f0-9]{32}$/), bookmark: bookmarkInputSchema }).strict(),
+            )
+            .min(1)
+            .max(1000),
+        })
+        .strict()
+        .parse(request.body);
+      return prisma.$transaction(async tx => {
+        await claimRevision(tx, revision);
+        const state = await tx.homepageState.findUniqueOrThrow({ where: { id: "main" } });
+        const data = homepageDataSchema.parse(state.data);
+        if ((await tx.resource.count({ where: { purpose: "bookmark" } })) + links.length > 10000)
+          bad("Bookmark limit reached");
+        for (const { bookmark } of links) assertCollection(data, bookmark.workspaceId, bookmark.collectionId);
+        return tx.resource.createMany({
+          data: links.map(({ id, bookmark }) => ({
+            ...bookmark,
+            id,
+            kind: "website",
+            purpose: "bookmark",
+            monitoringMode: "disabled",
+          })),
+        });
+      });
+    }),
+  );
   const imports = new Map<
     string,
     {
@@ -646,47 +636,6 @@ export async function registerHomepageRoutes(
       })
       .parse(request.query);
     const snapshot = await readHomepageSnapshot(prisma);
-    const items = snapshot.bookmarks.filter(
-      (b) => b.workspaceId === workspaceId && !b.deletedAt,
-    );
-    function folder(parentId: string | null): string {
-      const links = items
-        .filter((b) => b.collectionId === parentId)
-        .map(
-          (b) =>
-            `<DT><A HREF="${htmlEscape(b.url ?? "")}">${htmlEscape(b.name)}</A>`,
-        )
-        .join("\n");
-      return (
-        links +
-        snapshot.data.collections
-          .filter(
-            (c) => c.workspaceId === workspaceId && c.parentId === parentId,
-          )
-          .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map(
-            (c) =>
-              `<DT><H3>${htmlEscape(c.name)}</H3>\n<DL><p>\n${folder(c.id)}\n</DL><p>`,
-          )
-          .join("\n")
-      );
-    }
-    return {
-      filename: `bookmarks-${workspaceId}.${format}`,
-      content:
-        format === "json"
-          ? JSON.stringify(
-              {
-                version: 1,
-                collections: snapshot.data.collections.filter(
-                  (c) => c.workspaceId === workspaceId,
-                ),
-                bookmarks: items,
-              },
-              null,
-              2,
-            )
-          : `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${folder(null)}\n</DL><p>`,
-    };
+    return exportLinks(snapshot,workspaceId,format);
   });
 }

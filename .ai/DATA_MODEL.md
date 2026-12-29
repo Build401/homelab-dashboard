@@ -109,3 +109,13 @@ or layout change. Normal configuration revisions protect saves; client merges pr
 days and require explicit recovery for same-day conflicts. Archives include this field. Pre-v0.8.3
 strict parsers reject it, so downgrade requires a pre-upgrade backup. See the backup runbook; do not
 strip stored timesheet entries to make an older build start.
+
+### Device synchronization
+
+`SyncChange` records configuration keys and deletion markers through startup-installed SQLite
+triggers, excluding telemetry. The log is pruned every 256 inserts to the newest 4,096 entries.
+A missing cursor window causes snapshot refresh. `SyncReceipt` keeps one last operation ID
+per browser. The database ID lives in `dashboard_sync_id_v1`. Never copy credentials or request
+payloads into sync tables. Personal summaries remain in memory on the server. An explicitly
+enabled editable HTTP device can persist received summaries encrypted locally. Browser storage
+and rollback limits are documented in `docs/BROWSER_HOME.md` and `docs/BACKUP_AND_RESTORE.md`.

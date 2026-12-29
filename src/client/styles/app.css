@@ -5662,3 +5662,12 @@ input::file-selector-button {
   .device-offline h2 { width:100%; }
   .device-offline .device-tools input { flex-basis:100%; }
 }
+
+.device-sync { display:contents; }
+.device-state { display:inline-flex; align-items:center; gap:7px; padding:4px 8px; border-radius:8px; color:inherit; background:transparent; font-size:inherit; }
+.device-state::before { content:""; width:8px; height:8px; background:#d38a12; border-radius:50%; }
+.device-state[data-state=online]::before { background:#17966b; }
+.device-state[data-state=issue]::before { background:#e35d55; }
+.sync-detail { flex:1 0 100%; max-width:100%; min-width:0; max-height:38vh; overflow:auto; overflow-wrap:anywhere; font-size:14px; }
+.sync-detail pre { white-space:pre-wrap; }
+.sync-detail summary { cursor:pointer; padding:6px 0; }

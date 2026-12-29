@@ -1,3 +1,4 @@
+import { syncWrite } from "./sync.js";
 import { createHash, randomUUID } from "node:crypto";
 import { inflateSync } from "node:zlib";
 import type { PrismaClient } from "@prisma/client";
@@ -614,7 +615,7 @@ export function registerHomepageBackupRoutes(
   app.post(
     "/api/homepage/assets",
     { bodyLimit: 6 * 1024 * 1024 },
-    async (request) => {
+    syncWrite(prisma, async (request, _reply, prisma) => {
       const { body: encoded, revision } = z
         .object({
           body: z.string().max(6 * 1024 * 1024),
@@ -641,7 +642,7 @@ export function registerHomepageBackupRoutes(
         });
         return { id, snapshot: await readHomepage(tx) };
       });
-    },
+    }),
   );
   app.get("/api/homepage/assets/:id", async (request, reply) => {
     const { id } = z
@@ -651,7 +652,7 @@ export function registerHomepageBackupRoutes(
     if (!asset) return reply.code(404).send({ error: "Background not found" });
     return reply.type(asset.mimeType).send(Buffer.from(asset.body));
   });
-  app.post("/api/homepage/assets/:id/delete", async (request) => {
+  app.post("/api/homepage/assets/:id/delete", syncWrite(prisma, async (request, reply, prisma) => {
     const { id } = z
       .object({ id: z.string().regex(/^[a-f0-9]{64}$/) })
       .parse(request.params);
@@ -672,5 +673,5 @@ export function registerHomepageBackupRoutes(
       await tx.homepageAsset.delete({ where: { id } });
       return readHomepage(tx);
     });
-  });
+  }));
 }

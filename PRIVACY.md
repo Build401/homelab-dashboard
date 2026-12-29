@@ -26,6 +26,15 @@ last known service states. You choose whether to include saved notes and timeshe
 A disconnected device cannot learn of remote sign-out until it reconnects. Remove the copy on
 the device or clear site data before sharing it. See [browser storage and offline access](docs/BROWSER_HOME.md#save-the-dashboard-on-a-trusted-device).
 
+The separate private HTTP [editable copy](docs/BROWSER_HOME.md#edit-offline-on-private-http)
+stores both workspaces, including trash, notes, timesheets, prompts, assets, configuration, check
+targets, recent history, available icons, widget results and available personal summaries encrypted
+in IndexedDB. This can include agenda, task, unread mail, media and storage summaries. The offline
+password and admin credentials are never queued. A browser identifier, salt and the presence of
+the copy are local metadata. The server stores a change index, its own random identifier and
+the last confirmed operation ID per browser. Signing out locks the encrypted copy. Explicit removal
+also discards pending changes. HTTP traffic and scripts have no transport encryption or authentication.
+
 ## External requests
 
 There is no analytics or crash-reporting SDK in the reviewed application. Optional features still

@@ -22,7 +22,7 @@ _Screenshots show a disposable instance with fictional bookmarks, notes, and mon
 | [Bookmark manager and Notes](docs/FEATURES.md#bookmark-manager) | Import browser bookmarks with a preview, organize nested folders, track reading, and export to HTML or JSON. Search saved notes by workspace. |
 | [Operations and service checks](docs/FEATURES.md#operations) | View uptime, recent heartbeat history, latency, and check failures. Manage HTTP, TCP, ping, and TLS certificate checks in Services. |
 | [Read-only integrations](docs/INTEGRATIONS.md) | Add Glances, OPNsense, TrueNAS, and custom JSON widgets. Optionally show personal context, weather, releases, media, or an AI Command Briefing. |
-| [Trusted-device access](docs/BROWSER_HOME.md#save-the-dashboard-on-a-trusted-device) | Reopen cached dashboard data sooner over trusted HTTPS and optionally unlock a read-only offline copy for selected links and saved text. |
+| [Trusted-device access](docs/BROWSER_HOME.md#save-the-dashboard-on-a-trusted-device) | Use [offline editing on private HTTP](docs/BROWSER_HOME.md#edit-offline-on-private-http) with a Firefox host exception. HTTPS offers a separate encrypted startup cache and optional read-only offline access. |
 | [Settings and portable backups](docs/FEATURES.md#settings-and-backups) | Configure workspaces and integrations, export or restore configuration, and inspect Runtime Health. An opt-in status page can show aggregate counts or service health. |
 
 ## Quick start

@@ -131,3 +131,14 @@ The build also emits a versioned public HTML copy and a worker with an integrity
 entry files. It handles plain root navigation and those exact assets only. API calls, status,
 query strings including the explicit update path, and private images bypass the worker. The
 authenticated browser can independently reuse selected encrypted PNGs by content ID.
+
+### Editable HTTP device copy
+
+In an HTTP secure context, Settings can opt into a separate offline editor. The worker caches
+integrity-checked public chunks and built-in images only on enrollment. The browser adapter in
+`src/client/offline/` applies typed local edits over an encrypted snapshot. It serializes durable
+commits, holds a single browser writer lock and sends one operation at a time while unlocked.
+The saved revision is local to the UI. A server revision and change cursor govern synchronization.
+The browser uses the ordinary mutation paths with extra sync headers. `src/server/sync.ts` wraps
+only participating handlers and commits a receipt in their transaction. The HTTPS startup and
+read-only flows are independent. See `docs/BROWSER_HOME.md` for pairing and removal.

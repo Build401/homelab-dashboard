@@ -115,3 +115,16 @@ been observed successfully.
 
 Test this procedure at least quarterly and whenever the image, database tooling, volume name,
 or deployment user changes.
+
+## Offline editing and upgrades
+
+Before upgrading, finish sync in each saved browser and take a full SQLite backup. Startup adds
+`SyncChange` and `SyncReceipt` tables, a database identifier and change triggers. Existing records
+stay in place. A full backup contains these tables. A portable configuration archive excludes them.
+The device password and pending edits exist only in the browser. A server backup cannot recover them.
+
+Before a server restore, keep editing browsers closed. Recheck the restored server before reconnecting
+them. A different server identifier or an unexpected receipt pauses uploads. Preserve pending edits
+on the device for review. If necessary, manually copy their content before removing and recreating
+the saved dashboard. Never force a schema downgrade over the live database. To roll back, restore
+the pre-upgrade backup with its matching application version. A rollback can lose newer edits.

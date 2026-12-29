@@ -51,7 +51,7 @@ export function SettingsHub({ cache, refreshCache, section, onSection, services,
       </div>
       {home.error && <div className="hp-notice" role="alert">{home.error} <button onClick={() => void home.refresh()}>Reload saved data</button></div>}
       <LazyView key={section}>{section === "homepage" ? <HomepagePreferences key={workspace} home={home} workspace={workspace} /> : home.snapshot ? <BookmarkManager key={workspace} home={home} workspace={workspace} manage /> : <p role="status">Loading bookmarks…</p>}</LazyView>
-      {section === "homepage" && <section className="hp-card">
+      {section === "homepage" && location.protocol === "https:" && <section className="hp-card">
         <h3>Faster startup</h3>
         <label className="hp-check">
           <input type="checkbox" checked={deviceFavoritesEnabled} disabled={savingDeviceFavorites || !deviceFavoritesSupported()}

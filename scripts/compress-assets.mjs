@@ -20,7 +20,12 @@ console.log(`Generated ${variants} compressed JS/CSS variants.`);
 // Generate an immutable copy of the public entry document. The ordinary HTML
 // response remains no-store. Only entry assets linked by Vite go into the worker.
 const html = await readFile(new URL("../index.html", assets), "utf8");
-const version = createHash("sha256").update(html).digest("hex");
+const extras = [
+  ...(await readdir(assets)).filter(f => /\.(js|css)$/.test(f)).map(f => "/assets/" + f),
+  ...(await readdir(new URL("../backgrounds/", assets))).filter(f=>f.endsWith(".jpg")).map(f=>"/backgrounds/"+f),
+  "/logos/chatgpt.png", "/logos/youtube.png"
+];
+const version = createHash("sha256").update(html).update(JSON.stringify(extras)).digest("hex");
 const shell = `/assets/start-${version}.html`;
 const entries = [...html.matchAll(/(?:src|href)="(\/assets\/[\w-]+\.(?:js|css))"/g)].map(match => match[1]);
 if (!entries.some(path => path.endsWith(".js")) || !entries.some(path => path.endsWith(".css"))) {
@@ -28,11 +33,12 @@ if (!entries.some(path => path.endsWith(".js")) || !entries.some(path => path.en
 }
 await writeFile(new URL(shell.slice("/assets/".length), assets), html);
 const files = [];
-for (const path of [shell, ...entries]) {
-  const bytes = await readFile(new URL(path.slice("/assets/".length), assets));
-  files.push({ path, integrity: "sha256-" + createHash("sha256").update(bytes).digest("base64") });
+const editors = [];
+for (const path of new Set([shell, ...entries, ...extras])) {
+  const bytes = await readFile(new URL(".." + path, assets));
+  (path === shell || entries.includes(path) ? files : editors).push({ path, integrity: "sha256-" + createHash("sha256").update(bytes).digest("base64") });
 }
 const worker = await readFile(new URL("./home-worker.js", import.meta.url), "utf8");
 await writeFile(new URL("../home-worker.js", assets),
-  `const build = ${JSON.stringify({ version, shell, files })};\n${worker}`);
+  `const build = ${JSON.stringify({ version, shell, files, editors })};\n${worker}`);
 console.log(`Prepared ${files.length} public Home files for local startup.`);
