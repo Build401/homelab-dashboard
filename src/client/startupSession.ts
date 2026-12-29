@@ -2,7 +2,7 @@ import { getDeviceFavoritesId, type DeviceFavoritesAccess } from "./features/hom
 import { cacheId, removeDeviceCache, type CacheAccess } from "./lib/deviceCache";
 import { apiGet, ApiResponseError } from "./lib/api";
 
-export type SetupStatus = { firstRun: boolean; needsAccount: boolean; needsSetupCode: boolean };
+export type SetupStatus = { firstRun: boolean; needsAccount: boolean };
 type Session = {
   authenticated: boolean;
   username?: string;
@@ -41,8 +41,9 @@ export async function requestSession() {
     }),
     apiGet<SetupStatus>("/api/setup/status", { signal })
   ]);
-  if (typeof status?.firstRun !== "boolean" || typeof status.needsAccount !== "boolean" ||
-      typeof status.needsSetupCode !== "boolean") throw new Error("Invalid setup response.");
+  if (typeof status?.firstRun !== "boolean" || typeof status.needsAccount !== "boolean") {
+    throw new Error("Invalid setup response.");
+  }
   return { favoritesId, savedId, me, status };
 }
 

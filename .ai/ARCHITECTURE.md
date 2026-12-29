@@ -73,7 +73,7 @@ Bookmark changes refresh Operations only when that view is active.
 ## High-blast-radius areas
 
 - Global hooks and route classification in `src/server/app.ts`.
-- Session/password/setup code in `src/server/auth.ts` and `src/server/env.ts`.
+- Sessions and passwords in `src/server/auth.ts`, with first-run account creation in `src/server/app.ts`.
 - Destination validation and connection pinning in the outbound boundary modules.
 - Prisma schema, startup backfills, `SystemConfig` formats, and retention deletion.
 - Docker/Compose security settings and the GitHub publishing workflow.

@@ -13,7 +13,6 @@ services:
       COOKIE_SECRET: ${COOKIE_SECRET:?Set a strong secret of at least 32 characters}
       TRUST_PROXY_CIDRS: ${PROXY_CONTAINER_IP:?Set the fixed proxy IP}/32
       PUBLIC_STATUS_MODE: disabled
-      SETUP_CODE: ${SETUP_CODE:-}
       SESSION_MAX_AGE_HOURS: ${SESSION_MAX_AGE_HOURS:-168}
       ALLOW_INSECURE_INTEGRATIONS: "false"
       AI_ENABLED: "false"

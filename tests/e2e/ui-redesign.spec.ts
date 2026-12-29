@@ -263,11 +263,11 @@ test("login, setup, and public status use readable surfaces at all review sizes"
     for (const surface of ["login", "setup", "status"]) {
       await page.unroute("**/api/setup/status");
       await page.route("**/api/setup/status", route => route.fulfill({ json: {
-        firstRun: surface === "setup", needsAccount: surface === "setup", needsSetupCode: surface === "setup",
+        firstRun: surface === "setup", needsAccount: surface === "setup",
       } }));
       await page.goto(surface === "status" ? "/status" : "/");
       if (surface === "status") await expect(page.getByText("System status is not yet known")).toBeVisible();
-      else await expect(page.getByLabel(surface === "setup" ? "One-time setup code" : "Username", { exact: true })).toBeVisible();
+      else await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
       for (const width of [320, 390, 768, 1440, 1920]) {
         await page.setViewportSize({ width, height: 1000 });
         const root = page.locator(surface === "status" ? "body" : ".login-shell");

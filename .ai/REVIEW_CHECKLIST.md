@@ -29,7 +29,7 @@ implementation summary or manufacture findings.
 ## Authentication, setup, sessions, or rate limiting
 
 - Check timing-safe comparisons, password hashing/legacy upgrade, cookie attributes, expiry,
-  credential/session-version binding, logout/password invalidation, and setup-code lifecycle.
+  credential/session-version binding, logout/password invalidation, and single-account setup.
 - Test invalid, expired, cross-session, wrong-origin, and rate-limited cases.
 
 ## Outbound network or integrations

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import type { FastifyRequest } from "fastify";
 import type { AppEnv } from "./env.js";
 
@@ -8,13 +8,11 @@ export const REAUTH_COOKIE = "homelab_reauth";
 export const REAUTH_MAX_AGE_SECONDS = 5 * 60;
 
 const SESSION_VERSION_KEY = "auth_session_version";
-const SETUP_CODE_KEY = "setup_bootstrap_hash";
 const SCRYPT_N = 32_768;
 const SCRYPT_R = 8;
 const SCRYPT_P = 3;
 const SCRYPT_MAXMEM = 128 * 1024 * 1024;
 const SCRYPT_KEY_LENGTH = 64;
-const BASE32_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 type SessionPayload = {
   iat: number;
@@ -279,56 +277,4 @@ export function isRecentlyReauthenticated(request: FastifyRequest, env: AppEnv, 
   } catch {
     return false;
   }
-}
-
-function setupCodeHmac(code: string, secret: string): string {
-  const normalized = code.replace(/[\s-]/g, "").toUpperCase();
-  return crypto.createHmac("sha256", secret).update(`setup:${normalized}`).digest("base64url");
-}
-
-function generateSetupCode(): string {
-  let code = "";
-  const bytes = crypto.randomBytes(12);
-  for (let index = 0; index < 12; index += 1) {
-    code += BASE32_ALPHABET[bytes[index] & 31];
-  }
-  return code;
-}
-
-export async function initializeSetupCode(
-  prisma: PrismaClient,
-  env: Pick<AppEnv, "adminPassword" | "cookieSecret">,
-  code: string | null = generateSetupCode()
-): Promise<string | null> {
-  return prisma.$transaction(async (tx) => {
-    if (code === null || env.adminPassword || await tx.adminAccount.findUnique({ where: { id: "admin" }, select: { id: true } })) {
-      await clearSetupCode(tx);
-      return null;
-    }
-
-    if (!/^[A-Z2-9]{12}$/.test(code)) throw new Error("The configured setup code must be 12 base32 characters");
-    const value = setupCodeHmac(code, env.cookieSecret);
-    await tx.systemConfig.upsert({
-      where: { key: SETUP_CODE_KEY },
-      create: { key: SETUP_CODE_KEY, value },
-      update: { value }
-    });
-    return code;
-  });
-}
-
-export async function verifySetupCode(code: string, env: AppEnv, prisma: PrismaClient): Promise<boolean> {
-  const stored = await prisma.systemConfig.findUnique({ where: { key: SETUP_CODE_KEY } });
-  return Boolean(stored && safeEqual(stored.value, setupCodeHmac(code, env.cookieSecret)));
-}
-
-export async function consumeSetupCode(code: string, env: AppEnv, prisma: Prisma.TransactionClient): Promise<boolean> {
-  const { count } = await prisma.systemConfig.deleteMany({
-    where: { key: SETUP_CODE_KEY, value: setupCodeHmac(code, env.cookieSecret) }
-  });
-  return count === 1;
-}
-
-export async function clearSetupCode(prisma: Prisma.TransactionClient): Promise<void> {
-  await prisma.systemConfig.deleteMany({ where: { key: SETUP_CODE_KEY } });
 }

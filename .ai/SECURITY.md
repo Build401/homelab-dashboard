@@ -18,9 +18,9 @@ trusted-proxy CIDRs; direct HTTP requires an exact private bind IP and disables 
   are public only when the deployment enables status mode.
 - `ADMIN_PASSWORD` selects an environment-managed single credential. Otherwise the database stores
   one scrypt-hashed `AdminAccount`; legacy hashes are upgraded after successful verification.
-- On production first boot, an operator with Docker access issues a one-time setup code using the
-  container command. The browser uses it to create the account. Only its HMAC is stored, and account
-  creation consumes it atomically. An explicit `SETUP_CODE` remains supported for automation.
+- On first boot, the browser can create the single admin account while no administrator exists.
+  Setup mutations use the usual origin checks and a rate limit. The database permits one account
+  creation even when setup requests arrive concurrently. Later requests require authentication.
 - The `homelab_session` token is HMAC-signed, time-bounded, credential-bound, and checked against a
   database session version so password changes can invalidate active sessions.
 - Sensitive connector, target, binding, and destructive mutations require the short-lived

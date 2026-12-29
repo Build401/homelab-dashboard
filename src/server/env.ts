@@ -11,7 +11,6 @@ export type AppEnv = {
   cookieSecret: string;
   cookieSecure: boolean;
   sessionMaxAgeSeconds: number;
-  setupCode: string | null;
   publicStatusMode: "disabled" | "aggregate" | "services";
   allowInsecureIntegrations: boolean;
   apiWidgetSecretAllowlist: string[];
@@ -303,7 +302,6 @@ export function getEnv(): Omit<AppEnv, "cookieSecret"> & {
       SESSION_MAX_AGE_HOURS_MIN,
       SESSION_MAX_AGE_HOURS_MAX
     ) * 60 * 60,
-    setupCode: textEnv(process.env.SETUP_CODE),
     publicStatusMode: publicStatusModeEnv(process.env.PUBLIC_STATUS_MODE),
     allowInsecureIntegrations: boolEnv(process.env.ALLOW_INSECURE_INTEGRATIONS, false),
     apiWidgetSecretAllowlist: (process.env.API_WIDGET_SECRET_ALLOWLIST ?? "")

@@ -65,25 +65,17 @@ existing data volume and administrator.
 
 ## First run and checks
 
-1. From the Compose directory on the VM, generate a one-time setup code once the dashboard is healthy.
-
-   ```sh
-   docker compose exec dashboard node dist/server/setup-code.js
-   ```
-
-2. Open the configured dashboard URL. Enter the code and choose your username and password. The
-   dashboard creates the account, uses up the code, and signs you in. If you restart the dashboard
-   before finishing, run the command again for a fresh code. For deployments that explicitly set
-   `ADMIN_PASSWORD`, sign in as `admin`.
-3. Run `docker compose ps` and check that the dashboard is healthy. Visit `/api/health` at the same
+1. Open the configured dashboard URL. On a fresh install, choose your administrator username and
+   password to create the account and sign in. If you set `ADMIN_PASSWORD`, sign in as `admin`.
+2. Run `docker compose ps` and check that the dashboard is healthy. Visit `/api/health` at the same
    origin to check liveness, or `/api/version` to check the package version. For integration and
    security readiness, open **Settings → Integrations & system → Account & runtime → Runtime Health**.
-4. Open **Services → Manage services** to add your first destination. Use **Test from dashboard**
+3. Open **Services → Manage services** to add your first destination. Use **Test from dashboard**
    when configuring its check.
    See [service health checks](INTEGRATIONS.md#service-health-checks).
 
 If setup fails, check `docker compose logs --tail=100 dashboard` and confirm that the configured
-origin, bind mode, and proxy agree. Keep `.env`, setup codes, and unredacted logs private.
+origin, bind mode, and proxy agree. Keep `.env` and unredacted logs private.
 
 ## Update and recover
 

@@ -21,7 +21,6 @@ const baseEnv: AppEnv = {
   cookieSecret: "test-cookie-secret-with-more-than-32-chars",
   cookieSecure: false,
   sessionMaxAgeSeconds: 3600,
-  setupCode: null,
   publicStatusMode: "disabled",
   allowInsecureIntegrations: false,
   apiWidgetSecretAllowlist: [],

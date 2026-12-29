@@ -16,13 +16,10 @@ import Fastify, {
 } from "fastify";
 import { z, ZodError } from "zod";
 import {
-  clearSetupCode,
-  consumeSetupCode,
   createAuthToken,
   createReauthToken,
   hashPassword,
   incrementSessionVersion,
-  initializeSetupCode,
   isAuthenticated,
   authenticatedSession,
   isRecentlyReauthenticated,
@@ -30,8 +27,7 @@ import {
   REAUTH_MAX_AGE_SECONDS,
   SESSION_COOKIE,
   verifyAdminLogin,
-  verifyAdminPassword,
-  verifySetupCode
+  verifyAdminPassword
 } from "./auth.js";
 import { getEnv, type AppEnv } from "./env.js";
 import { getBuildInfo } from "../shared/version.js";
@@ -133,7 +129,6 @@ type CreateAppOptions = {
   prisma?: PrismaClient;
   monitor?: boolean;
   logger?: FastifyServerOptions["logger"];
-  setupCode?: string;
   dashboardUtilities?: DashboardUtilitiesService;
   homeContext?: HomeContextService;
 };
@@ -740,18 +735,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
   await backfillManagedHealthChecks(prisma);
   await backfillPrimaryHealthChecks(prisma);
   await adoptExistingApiWidgetBindings(prisma);
-  await prisma.systemConfig.deleteMany({ where: { key: "vault_key" } });
+  await prisma.systemConfig.deleteMany({ where: { key: { in: ["vault_key", "setup_bootstrap_hash"] } } });
   enforceDatabasePermissions(env.databaseUrl);
-  // Production waits for the operator command unless an explicit setup code is configured.
-  const requestedSetupCode = options.setupCode ?? env.setupCode ?? (env.nodeEnv === "production" ? null : undefined);
-  const setupCode = await initializeSetupCode(prisma, env, requestedSetupCode);
-  if (setupCode) {
-    const message = `Homelab Dashboard one-time setup code: ${setupCode}`;
-    if (env.nodeEnv !== "production") {
-      if (options.logger) app.log.warn(message);
-      else if (env.nodeEnv !== "test") console.warn(message);
-    }
-  }
 
   function securityLog(
     request: FastifyRequest,
@@ -1012,16 +997,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
     ]);
     const hasAccount = Boolean(env.adminPassword) || Boolean(adminAccount);
     const firstRun = Boolean(resourceCount === 0 && !layout);
-    return { firstRun, needsAccount: !hasAccount, needsSetupCode: !hasAccount };
+    return { firstRun, needsAccount: !hasAccount };
   });
 
   app.post("/api/setup", async (request, reply) => {
     const body = z
       .object({
-        username: z.string().trim().min(1).optional(),
+        username: loginSchema.shape.username,
         password: z.string().min(12).max(256).optional(),
-        setupCode: z.string().trim().min(1).max(64).optional(),
-        seedDemo: z.boolean()
+        seedDemo: z.boolean().default(false)
       })
       .parse(request.body);
 
@@ -1041,27 +1025,24 @@ export async function createApp(options: CreateAppOptions = {}): Promise<Fastify
       if (!setupLimiter.allow(clientIp)) {
         return reply.code(429).send({ error: "Too many setup attempts. Try again later." });
       }
-      if (!body.setupCode || !(await verifySetupCode(body.setupCode, env, prisma))) {
-        return reply.code(403).send({ error: "Invalid setup code" });
-      }
       if (!body.password) {
         return reply.code(400).send({ error: "Password is required for first-run setup" });
       }
 
-      const setupCode = body.setupCode;
       const hash = await hashPassword(body.password);
-      const created = await prisma.$transaction(async (tx) => {
-        if (!(await consumeSetupCode(setupCode, env, tx))) return false;
-        await tx.adminAccount.create({
-          data: { id: "admin", username: body.username ?? "admin", passwordHash: hash }
+      try {
+        await prisma.$transaction(async (tx) => {
+          await tx.adminAccount.create({
+            data: { id: "admin", username: body.username ?? "admin", passwordHash: hash }
+          });
+          await setSetupDismissed(tx);
         });
-        await setSetupDismissed(tx);
-        return true;
-      });
-      if (!created) return reply.code(403).send({ error: "Invalid setup code" });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+        return reply.code(409).send({ error: "An administrator is already configured. Refresh to sign in." });
+      }
     } else {
       await setSetupDismissed(prisma);
-      await clearSetupCode(prisma);
     }
 
     if (body.seedDemo) {

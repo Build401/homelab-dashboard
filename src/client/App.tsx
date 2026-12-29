@@ -141,26 +141,23 @@ function SetupScreen({
   loading,
   error,
   needsAccount,
-  needsSetupCode,
   onComplete
 }: {
   loading: boolean;
   error: string | null;
   needsAccount: boolean;
-  needsSetupCode: boolean;
-  onComplete: (username: string | null, password: string | null, setupCode: string | null, withDemo: boolean) => void;
+  onComplete: (username: string | null, password: string | null, withDemo: boolean) => void;
 }) {
   const [withDemo, setWithDemo] = useState(true);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [setupCode, setSetupCode] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (needsAccount) {
-      if (!username) {
+      if (!username.trim()) {
         setLocalError("Please choose a username.");
         return;
       }
@@ -177,13 +174,8 @@ function SetupScreen({
         return;
       }
     }
-    if (needsSetupCode && !setupCode.trim()) {
-      setLocalError("Enter the one-time setup code.");
-      return;
-    }
-
     setLocalError(null);
-    onComplete(needsAccount ? username : null, needsAccount ? password : null, needsSetupCode ? setupCode : null, withDemo);
+    onComplete(needsAccount ? username : null, needsAccount ? password : null, withDemo);
   }
 
   return (
@@ -201,15 +193,7 @@ function SetupScreen({
 
         {needsAccount ? (
           <>
-            <p className="setup-description">
-              Create the admin account for this dashboard.
-              {needsSetupCode ? (
-                <span id="setup-code-help">
-                  {" "}On the Docker host, run <code>docker compose exec dashboard node dist/server/setup-code.js</code>.
-                  In local development, check the server logs.
-                </span>
-              ) : null}
-            </p>
+            <p className="setup-description">Create the admin account for this dashboard.</p>
             <label>
               Username
               <input
@@ -220,6 +204,7 @@ function SetupScreen({
                 placeholder="admin"
                 name="username"
                 autoComplete="username"
+                maxLength={64}
               />
             </label>
             <label>
@@ -232,6 +217,7 @@ function SetupScreen({
                 name="password"
                 autoComplete="new-password"
                 minLength={12}
+                maxLength={256}
               />
             </label>
             <label>
@@ -244,24 +230,9 @@ function SetupScreen({
                 name="confirmPassword"
                 autoComplete="new-password"
                 minLength={12}
+                maxLength={256}
               />
             </label>
-            {needsSetupCode ? (
-              <label>
-                One-time setup code
-                <input
-                  type="text"
-                  value={setupCode}
-                  onChange={(event) => setSetupCode(event.target.value.toUpperCase())}
-                  name="setupCode"
-                  autoComplete="one-time-code"
-                  inputMode="text"
-                  maxLength={20}
-                  aria-describedby="setup-code-help"
-                  required
-                />
-              </label>
-            ) : null}
           </>
         ) : null}
 
@@ -565,7 +536,7 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
     }
   }
 
-  async function completeSetup(usernameInput: string | null, password: string | null, setupCode: string | null, withDemo: boolean) {
+  async function completeSetup(usernameInput: string | null, password: string | null, withDemo: boolean) {
     setSetupLoading(true);
     setSetupError(null);
 
@@ -573,7 +544,6 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
       await apiSend("/api/setup", "POST", {
         username: usernameInput ?? undefined,
         password: password ?? undefined,
-        setupCode: setupCode ?? undefined,
         seedDemo: withDemo
       });
       setSetupStatus(null);
@@ -910,7 +880,6 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
         loading={setupLoading}
         error={setupError}
         needsAccount
-        needsSetupCode={setupStatus.needsSetupCode}
         onComplete={completeSetup}
       />
     );
@@ -929,7 +898,6 @@ export function App({ checkSession }: { checkSession: typeof requestSession }) {
         loading={setupLoading}
         error={setupError}
         needsAccount={false}
-        needsSetupCode={false}
         onComplete={completeSetup}
       />
     );

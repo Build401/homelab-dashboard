@@ -73,9 +73,8 @@ The image runs as the unprivileged `node` user. Compose drops Linux capabilities
 
 ### First Run
 
-Production requires an explicit `SETUP_CODE` when `ADMIN_PASSWORD` is absent and no account
-exists. The setup code is never printed to production logs. Remove it after creating the
-single database-backed administrator.
+When `ADMIN_PASSWORD` is unset, open a fresh installation in the browser to create the single
+database-backed administrator.
 
 Required production settings (placeholders only; also configure `TRUST_PROXY_CIDRS`):
 
@@ -83,7 +82,6 @@ Required production settings (placeholders only; also configure `TRUST_PROXY_CID
 APP_ORIGIN: https://dashboard.home.arpa
 OUTBOUND_ALLOWED_CIDRS: 192.168.50.0/24
 COOKIE_SECRET: <at-least-32-random-characters>
-SETUP_CODE: <fresh-setup-code>
 # ADMIN_PASSWORD: your-password
 ```
 
@@ -189,8 +187,8 @@ API_WIDGET_SECRET_ALLOWLIST: MY_CUSTOM_WIDGET_TOKEN
 ## Auth And Runtime Notes
 
 - Single admin only.
-- `ADMIN_PASSWORD` bypasses web account creation. Otherwise startup requires the one-time setup code.
-- Otherwise an `AdminAccount` row stores the admin username and password hash.
+- `ADMIN_PASSWORD` selects the environment-managed account. Browser setup creates a single
+  `AdminAccount` row with the chosen username and password hash.
 - Production requires exact HTTPS `APP_ORIGIN` and `TRUST_PROXY_CIDRS`; forwarded HTTPS is accepted only from the configured proxy boundary, cookies are Secure, and HSTS is enabled.
 - Public unauthenticated routes are limited to login/setup/version/health. Status is disabled by default.
 - Sessions are unique signed tokens with a seven-day default expiry. Logout and password change invalidate every browser for the single admin.

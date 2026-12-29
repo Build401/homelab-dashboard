@@ -164,6 +164,5 @@ else
   echo "Open $(get_setting APP_ORIGIN) through your HTTPS reverse proxy."
 fi
 if [[ -z $(get_setting ADMIN_PASSWORD) ]]; then
-  echo "To create the first administrator in your browser, run this command for a one-time code:"
-  echo "  docker compose exec dashboard node dist/server/setup-code.js"
+  echo "On a fresh install, choose your administrator username and password in the browser."
 fi

@@ -60,24 +60,38 @@ const disabledHomeSettings = {
   mediaLimit: 6
 };
 
-test("setup uses labeled, keyboard-focusable account controls", async ({ page }) => {
+test("first-run setup needs only administrator details", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/auth/me", (route) => route.fulfill({ json: { authenticated: false } }));
+  let needsAccount = true;
   await page.route("**/api/setup/status", (route) => route.fulfill({
-    json: { firstRun: true, needsAccount: true, needsSetupCode: true }
+    json: { firstRun: needsAccount, needsAccount }
   }));
+  await page.route("**/api/setup", (route) => {
+    needsAccount = false;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/auth/login", (route) => route.fulfill({ json: { ok: true } }));
   await page.goto("/");
-  const setupCode = page.getByLabel("One-time setup code", { exact: true });
-  await expect(setupCode).toBeVisible();
-  await expect(setupCode).toHaveAccessibleDescription(
-    "On the Docker host, run docker compose exec dashboard node dist/server/setup-code.js. In local development, check the server logs."
-  );
+  const username = page.getByLabel("Username", { exact: true });
+  await expect(username).toBeVisible();
+  await expect(page.getByLabel(/setup code/i)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const demo = page.getByRole("checkbox", { name: /Load demo data/ });
   await demo.focus();
   await page.keyboard.press("Space");
   await expect(demo).not.toBeChecked();
   await expectNoSeriousAxeViolations(page);
+
+  const password = "first-run-test-password";
+  await username.fill("first-admin");
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password", { exact: true }).fill(password);
+  const setupRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/setup");
+  const loginRequest = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/auth/login");
+  await page.getByRole("button", { name: "Get started" }).click();
+  expect((await setupRequest).postDataJSON()).toEqual({ username: "first-admin", password, seedDemo: false });
+  expect((await loginRequest).postDataJSON()).toEqual({ username: "first-admin", password });
 });
 
 test("mobile navigation and service rows remain visible without overflow", async ({ page }) => {

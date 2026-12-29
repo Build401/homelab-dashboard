@@ -55,9 +55,8 @@ public bind addresses and mismatched origins.
 Admin-selected service and monitoring targets may use any ordinary LAN, VPN, or public address.
 The outbound policy still blocks special addresses and keeps DNS pinning, timeouts, and response limits.
 
-Generate the first-run code from the Docker host and create the administrator in the browser.
-The code is consumed when the account is created. `SETUP_CODE` remains an optional override for
-existing automated deployments. Follow the [first-run instructions](INSTALL.md#first-run-and-checks).
+Create the administrator in the browser when you first open a fresh installation. Account creation
+closes as soon as the first account is saved. Follow the [first-run instructions](INSTALL.md#first-run-and-checks).
 `PUBLIC_STATUS_MODE` defaults to `disabled`; `aggregate` exposes counts only, and `services`
 additionally exposes service names and heartbeat history.
 
